@@ -2,6 +2,7 @@ import { sql } from '@/lib/db';
 import { fetchRemoteCsv } from '@/lib/ftpFetch';
 import { parseInventoryCsv } from '@/lib/csvParse';
 import { refreshUploadCounts } from '@/lib/feedProcessor';
+import { contentHash } from '@/lib/feedGuard';
 
 export type PullResult = {
   ok: boolean;
@@ -10,6 +11,7 @@ export type PullResult = {
   queued?: number;
   unchanged?: number;
   uploadId?: number;
+  contentHash?: string; // huella del contenido leído (ver lib/feedGuard.ts)
 };
 
 async function saveStatus(feedId: number, status: string) {
@@ -20,11 +22,11 @@ async function saveStatus(feedId: number, status: string) {
  * Lee el archivo del FTP/SFTP del proveedor y encola SOLO los SKU cuya cantidad
  * cambió respecto a lo último que se aplicó en Shopify.
  */
-export async function pullFeed(feed: any): Promise<PullResult> {
-  // 1) Descargar
+export async function pullFeed(feed: any, prefetched?: { filename: string; text: string }): Promise<PullResult> {
+  // 1) Descargar (o usar el archivo que ya bajó el cron, para no bajarlo dos veces)
   let remote: { filename: string; text: string };
   try {
-    remote = await fetchRemoteCsv({
+    remote = prefetched ?? await fetchRemoteCsv({
       protocol: (feed.ftp_protocol || 'ftp') as 'ftp' | 'ftps' | 'sftp',
       host: feed.ftp_host,
       port: feed.ftp_port,
@@ -114,5 +116,5 @@ export async function pullFeed(feed: any): Promise<PullResult> {
   await saveStatus(feed.id, status);
   console.log(JSON.stringify({ evento: 'pullFeed', feed: feed.id, filas: rows.length, enCola: toQueue.length, sinCambios: unchanged, reemplazados: stale.length, uploadId: uploadId ?? null }));
 
-  return { ok: true, status, totalRows: rows.length, queued: toQueue.length, unchanged, uploadId };
+  return { ok: true, status, totalRows: rows.length, queued: toQueue.length, unchanged, uploadId, contentHash: contentHash(rows) };
 }

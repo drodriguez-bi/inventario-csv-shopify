@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { sql } from '@/lib/db';
 import crypto from 'crypto';
+import { guardEnabled, getCheck, invalidateFeedConfigs } from '@/lib/feedGuard';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -16,6 +17,17 @@ export async function GET() {
     JOIN stores s ON s.id = f.store_id
     ORDER BY f.created_at DESC
   `;
+  // Las lecturas "sin cambios" no tocan la base de datos: su constancia está en Redis.
+  // Aquí se muestra la más reciente entre la de la base y la de Redis.
+  if (guardEnabled()) {
+    for (const f of rows as any[]) {
+      const c = await getCheck(f.id);
+      if (c && (!f.last_pulled_at || new Date(c.at) > new Date(f.last_pulled_at))) {
+        f.last_pulled_at = c.at;
+        f.last_pull_status = c.status;
+      }
+    }
+  }
   return NextResponse.json({ ok: true, feeds: rows });
 }
 
@@ -56,5 +68,6 @@ export async function POST(req: NextRequest) {
     RETURNING id
   `;
 
+  await invalidateFeedConfigs(); // la copia de feeds en Redis se vuelve a armar en la próxima lectura
   return NextResponse.json({ ok: true, feedId: rows[0].id, token });
 }

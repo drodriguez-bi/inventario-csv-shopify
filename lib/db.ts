@@ -1,6 +1,7 @@
 import { neon } from '@neondatabase/serverless';
 import type { NeonQueryFunction } from '@neondatabase/serverless';
 import { unstable_noStore as noStore } from 'next/cache';
+import { createHash } from 'crypto';
 
 // IMPORTANTE 1 — conexión perezosa: se crea al ejecutar la primera consulta, no al importar
 // este módulo. Si se creara al importar, Next.js fallaría en el build al "recolectar datos de
@@ -13,16 +14,30 @@ import { unstable_noStore as noStore } from 'next/cache';
 // entre despliegues. Resultado: pantallas y rutas mostrando datos de hace horas.
 let cached: NeonQueryFunction<false, false> | null = null;
 
-function getClient(): NeonQueryFunction<false, false> {
-  if (cached) return cached;
-
+function connectionStringInUse(): string | undefined {
   // Orden de prioridad:
   //  1) APP_DATABASE_URL — variable propia: se usa para apuntar a una base distinta a la que
   //     inyecta la integración de Neon con Vercel (ej. al migrar a una base nueva).
   //  2) DATABASE_URL — la que crea la integración de Neon con Vercel.
   //  3) POSTGRES_URL — alternativa de esa misma integración.
-  const connectionString =
-    process.env.APP_DATABASE_URL?.trim() || process.env.DATABASE_URL || process.env.POSTGRES_URL;
+  return process.env.APP_DATABASE_URL?.trim() || process.env.DATABASE_URL || process.env.POSTGRES_URL;
+}
+
+/**
+ * Identificador corto (8 caracteres) de la base de datos en uso. Se usa para que lo guardado en
+ * Redis (huellas y copia de los feeds) quede separado por base de datos: al cambiar a una base
+ * nueva, no se mezcla con lo de la anterior. No revela la cadena de conexión.
+ */
+export function dbFingerprint(): string {
+  const cs = connectionStringInUse();
+  if (!cs) return 'sin-base';
+  return createHash('sha256').update(cs).digest('hex').slice(0, 8);
+}
+
+function getClient(): NeonQueryFunction<false, false> {
+  if (cached) return cached;
+
+  const connectionString = connectionStringInUse();
 
   if (!connectionString) {
     throw new Error(

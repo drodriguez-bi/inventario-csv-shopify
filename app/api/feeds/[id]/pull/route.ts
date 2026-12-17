@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { sql } from '@/lib/db';
 import { pullFeed } from '@/lib/feedPull';
 import { processPendingBatch } from '@/lib/feedProcessor';
+import { confirmFeedApplied } from '@/lib/feedGuard';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -21,6 +22,10 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
   let processed = 0;
   if (result.ok) {
     processed = (await processPendingBatch(35_000)).processed;
+    // Si quedó todo aplicado, se guarda la huella (así el cron no vuelve a abrir la base por lo mismo).
+    if (result.contentHash) {
+      await confirmFeedApplied(feed.id, result.contentHash, result.totalRows ?? 0, result.uploadId).catch(() => {});
+    }
   }
   return NextResponse.json({ ...result, processed });
 }

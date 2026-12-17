@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { sql } from '@/lib/db';
+import { invalidateFeedConfigs } from '@/lib/feedGuard';
 
 // Evita que Next.js intente analizar/optimizar esta ruta estáticamente
 // (necesario por las dependencias de BD/auth usadas aquí).
@@ -20,6 +21,7 @@ export async function DELETE(req: NextRequest, { params }: { params: { id: strin
   await sql`DELETE FROM uploads WHERE store_id = ${id}`;
   await sql`DELETE FROM feeds WHERE store_id = ${id}`;
   await sql`DELETE FROM stores WHERE id = ${id}`;
+  await invalidateFeedConfigs();
 
   return NextResponse.json({ ok: true });
 }

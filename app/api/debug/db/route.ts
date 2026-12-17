@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
-import { sql } from '@/lib/db';
+import { sql, dbFingerprint } from '@/lib/db';
+import { kvEnabled } from '@/lib/kv';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -33,6 +34,8 @@ export async function GET() {
 
   return NextResponse.json({
     variable_que_usa_el_sistema: usa,
+    huella_redis_activa: kvEnabled(),
+    identificador_de_la_base: dbFingerprint(),
     servidor_APP_DATABASE_URL: hostOf(process.env.APP_DATABASE_URL),
     servidor_DATABASE_URL: hostOf(process.env.DATABASE_URL),
     servidor_POSTGRES_URL: hostOf(process.env.POSTGRES_URL),

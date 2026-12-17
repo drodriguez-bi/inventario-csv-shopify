@@ -318,6 +318,41 @@ tabla ocupa más, usa `db/limpiar_historial.sql`.
 5. Abre `/api/debug/db` con tu sesión: debe decir `variable_que_usa_el_sistema: APP_DATABASE_URL`
    y mostrar tus tiendas. Hasta que eso coincida, no borres la base vieja.
 
+## 8.10 Ahorrar horas de cómputo de Neon: la "huella" (Upstash Redis)
+
+El plan gratis de Neon da 100 horas de cómputo al mes y apaga el motor tras 5 minutos sin uso. Si el
+cron consulta la base de datos en cada lectura, el motor nunca se apaga y las horas se acaban.
+
+Con la huella, cada lectura **baja el archivo del FTP (eso no usa la base de datos)**, calcula una
+"huella" de su contenido y la compara con la de la última vez que se aplicó completo en Shopify:
+
+- **Igual** -> termina sin tocar la base de datos (Neon se queda dormido).
+- **Distinta** -> entra a la base de datos, manda a Shopify solo los SKU que cambiaron y, SOLO si todo
+  quedó aplicado, guarda la huella nueva. Si algo falla, no se guarda y se reintenta en la siguiente lectura.
+
+Qué se guarda en Redis (todo separado por base de datos, así que al cambiar de base no se mezcla):
+la huella de cada feed, la constancia de la última lectura sin cambios (se muestra en Feeds) y una copia
+**cifrada** (con AUTH_SECRET) de la configuración de los feeds, para no leerla de la base en cada lectura.
+
+### Cómo activarla
+1. Vercel > Storage > Create Database > **Upstash for Redis** (plan gratis) > conéctala a este proyecto.
+   Vercel crea solo `KV_REST_API_URL` y `KV_REST_API_TOKEN`.
+2. Redespliega. Para comprobar: `https://tu-dominio.vercel.app/api/debug/db` (con sesión) debe decir
+   `huella_redis_activa: true`, y la respuesta del cron dice `"huella": "activa"`.
+3. En cron-job.org pon el job **cada 10 o 15 minutos**.
+
+Sin Redis (o si Redis falla) el sistema funciona igual que antes: consulta la base en cada lectura.
+
+### Detalles
+- **Revisión completa**: aunque el archivo no cambie, cada `FULL_CHECK_HOURS` horas (por defecto 6; 0 =
+  nunca) se hace una revisión completa contra la base de datos: reintenta errores viejos y limpia historial.
+- **SKU que siempre da error**: tras 3 lecturas seguidas con error se guarda la huella igual (ese SKU se
+  reintenta en la siguiente revisión completa) para no mantener la base despierta por un solo producto.
+- **FTP caído**: el error se escribe en la base solo la primera vez; mientras sea el mismo no la despierta.
+- **Neon bloqueado**: si el archivo no cambió, el cron responde 200 sin tocar la base. Si cambió, responde
+  500 (cron-job.org lo marca como fallo) y no pierde el cambio: al volver la base se pone al día sola.
+- Crear o borrar un feed o una tienda rehace la copia de configuración solo.
+
 ## 9. Desarrollo local (opcional)
 ```bash
 npm install
